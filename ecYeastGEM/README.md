@@ -1,7 +1,7 @@
 # ecYeastGEM 9.1.1
 
 The enzyme-constrained version of [yeast-GEM](https://github.com/SysBioChalmers/yeast-GEM)
-**9.1.1**, built with [geckopy](https://github.com/SysBioChalmers/geckopy)
+**9.1.1**, built with [geckopy](https://github.com/CompMetEng/geckopy)
 and tuned against measured growth rates and exchange fluxes with CMA-ES.
 It is derived from the `v9.1.1` release of yeast-GEM and describes that
 release only: the reaction and gene identifiers of later yeast-GEM
@@ -18,7 +18,7 @@ not for reuse.
 ## Using the model
 
 ```bash
-git clone --branch gecko4 --depth 1 https://github.com/SysBioChalmers/ecModels.git
+git clone --depth 1 https://github.com/CompMetEng/ecModels.git
 pip install -r ecModels/ecYeastGEM/requirements.txt
 ```
 
