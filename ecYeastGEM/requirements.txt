@@ -1,6 +1,6 @@
 # geckopy at the commit this model is built with. Replace it with the
 # geckopy release that contains this commit once one is published.
-geckopy[evotune] @ git+https://github.com/SysBioChalmers/geckopy@a725bb3e80346ad573698348758cc93af84b0c0a
+geckopy[evotune] @ git+https://github.com/CompMetEng/geckopy@a725bb3e80346ad573698348758cc93af84b0c0a
 # raven-toolbox with the `copies` key of condition bounds (anaerobic.yml),
 # which is not in a release yet. Replace it with the release that contains it.
 raven-toolbox @ git+https://github.com/CompMetEng/raven-toolbox@4604a61ccf66978097edae40d7037bb9560472ae
