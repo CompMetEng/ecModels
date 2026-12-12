@@ -55,8 +55,8 @@ validation.
 | `model_adapter.toml` | organism parameters, kcat trust tiers, CMA-ES settings |
 | `build.py` | the pipeline, one subcommand per stage |
 | `models/yeast-GEM.yml` | yeast-GEM 9.1.1, fetched by `build.py` and not tracked |
-| `anaerobic.py` | the anaerobic switch the tuner applies to oxygen-free conditions |
-| `requirements.txt` | the geckopy version the model is built with |
+| `anaerobic_condition.py` | the anaerobic switch the tuner applies to oxygen-free conditions: applies `data/anaerobic.yml` and the anaerobic amino acid composition |
+| `requirements.txt` | the geckopy and raven-toolbox versions the model is built with |
 | `data/` | database snapshots, curated kcats and the experimental data tuned against |
 | `models/` | `ecYeastGEM.yml` is the tuned model; the yeast-GEM base and the stage checkpoints are built by `build.py` and not tracked |
 | `output/` | what the build reports about itself |
@@ -225,7 +225,12 @@ them at the source in `data/customKcats.tsv`.
 | `evotuneMaxGrowth.tsv` | 8 maximum growth rates, one carbon source each, uptake unconstrained (glucose, fructose, sucrose, galactose, maltose, mannose, acetate, ethanol) |
 | `evotuneZeroExch.tsv` | 219 reactions assumed to carry no flux in any condition |
 
-Oxygen-free conditions are simulated through `anaerobic.py`.
+Oxygen-free conditions are simulated through `anaerobic_condition.py`, which applies
+`data/anaerobic.yml` with raven-toolbox's `apply_condition` and sets the protein
+pseudoreaction to the anaerobic column of `data/aminoAcid_Bjorkeroth2020.tsv`. Both files are
+copies from yeast-GEM commit `b9d26b7e80f5d3ff2bfdb7da7b5c3d67e781c0fa` (`data/conditions/anaerobic.yml`
+and `data/physiology/aminoAcid_Bjorkeroth2020.tsv`). The `copies: true` entries of the condition
+close a blocked reaction's `_REV`, `_EXP_<n>` and `_REV_EXP_<n>` copies as well.
 
 ### Screen
 

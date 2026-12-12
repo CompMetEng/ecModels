@@ -99,7 +99,7 @@ BASE_URL = (
 logger = logging.getLogger("build")
 
 sys.path.insert(0, str(ROOT))
-from anaerobic import make_anaerobic  # noqa: E402
+from anaerobic_condition import make_anaerobic  # noqa: E402
 
 
 def ensure_base_model() -> Path:
