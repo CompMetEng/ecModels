@@ -32,6 +32,37 @@ model.objective = adapter.params.bio_rxn
 print(model.optimize().objective_value)                                  # 0.4111 /h
 ```
 
+### With geckopy 4.0.0b3 or later, or in MATLAB
+
+`model_adapter.toml` is written for the geckopy version in
+`requirements.txt`, and geckopy 4.0.0b3 and later versions give an error
+when they read it. The model file does not depend on it: geckopy, and RAVEN
+in MATLAB, open the file by its path, without a model adapter. The
+reactions are then named by their identifiers: `r_1714` is the exchange of
+glucose and `r_2111` is growth.
+
+```python
+from pathlib import Path
+from geckopy import load_ec_model
+
+path = Path("ecModels/ecYeastGEM/models/ecYeastGEM.yml").resolve()
+model = load_ec_model(path)                              # a full path needs no adapter
+model.reactions.get_by_id("r_1714").lower_bound = -1000  # unconstrained glucose
+model.objective = "r_2111"
+print(model.optimize().objective_value)                  # 0.4111 /h
+```
+
+```matlab
+ecModel = readYAMLmodel('ecModels/ecYeastGEM/models/ecYeastGEM.yml');
+ecModel = setParam(ecModel, 'lb', 'r_1714', -1000);  % unconstrained glucose
+ecModel = setParam(ecModel, 'obj', 'r_2111', 1);
+sol = solveLP(ecModel);
+sol.f                                                % 0.4111 /h
+```
+
+A function that reads parameters of the project, such as the tuning, needs
+the model adapter and therefore the version in `requirements.txt`.
+
 ## Status
 
 | | |
