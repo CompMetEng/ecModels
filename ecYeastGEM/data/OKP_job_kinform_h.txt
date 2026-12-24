@@ -1,0 +1,5 @@
+jobId: 3uok101
+method: KinForm-H
+submittedAt: 2026-12-24T23:19:30Z
+inputs: {"enzymes":"d31a4559df789b07932ea4d6450c9fb0ca8193f89ba3afc6758f977a49359d4a","sequences":"41241ba61a1f940d168302a077b57fcdf1e79ee8fc60691b216c797c816f7a4b","smiles":"eed5970f8918b3b719646c11954c46396a1f2758ffd0ef34e593bf4ab33697bc"}
+resultOf: 3uok101

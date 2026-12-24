@@ -38,6 +38,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from cobra import Configuration as CobraConfiguration
 
 from geckopy import (
     ModelAdapter,
@@ -477,6 +478,10 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("step", choices=[*STEPS, "all"])
     parser.add_argument("--n-proc", type=int, default=8)
+    parser.add_argument(
+        "--solver", default="highs",
+        help="LP solver of every step (default: highs, which requirements.txt pins)",
+    )
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument(
         "--target-impact-share", type=float, default=0.95,
@@ -501,6 +506,7 @@ def main(argv=None) -> int:
     if "fork" in multiprocessing.get_all_start_methods():
         multiprocessing.set_start_method("fork", force=True)
     OUTPUT.mkdir(exist_ok=True)
+    CobraConfiguration().solver = args.solver
 
     adapter = get_adapter()
     for name in (STEPS if args.step == "all" else [args.step]):

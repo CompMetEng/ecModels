@@ -118,9 +118,10 @@ everything and overwrites them:
 `tune` takes `--seed` (default 0) and `--target-impact-share` (default
 0.95, see [Choosing how many kcats to tune](#choosing-how-many-kcats-to-tune)).
 Only `screen` and `tune` are parallel; `--n-proc` sets their worker
-count. A `gurobi.env` next to `build.py` containing `Threads 1` keeps
-each worker's LP solve single-threaded so the workers do not
-oversubscribe the machine.
+count. `--solver` sets the LP solver of every step, HiGHS unless given,
+which is the solver `requirements.txt` pins. With Gurobi, a `gurobi.env`
+next to `build.py` containing `Threads 1` keeps each worker's LP solve
+single-threaded so the workers do not oversubscribe the machine.
 
 To build from another yeast-GEM commit, such as that of a release branch,
 run `python build.py base --commit <sha>`. This rewrites `base.toml`.
