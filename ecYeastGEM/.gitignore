@@ -15,7 +15,7 @@ models/ecYeastGEM_stage2.yml
 output/*.pkl
 output/*.log
 # A job for new enzyme-substrate pairs, removed once its result is stored.
-data/OKP_job_eitlem__new.txt
-data/OKP_output_eitlem__new.csv
+data/OKP_job_*__new.txt
+data/OKP_output_*__new.csv
 data/OKP_query_new.csv
 __pycache__/

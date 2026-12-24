@@ -26,14 +26,12 @@ reviewed = true
 [complex]
 taxonomic_id = 559292
 
-# OpenKineticsPredictor: EITLEM predicts kcats from the enzyme sequence and the
-# SMILES of the substrate. Sequences beyond its 1024-residue limit are truncated
-# by the server.
+# OpenKineticsPredictor predicts kcats from the enzyme sequence and the SMILES
+# of the substrate. KinForm-H is the method geckopy uses unless another is set.
+# Sequences beyond the 1024-residue limit of the method are truncated by the
+# server.
 [okp]
 handle_long_sequences = "truncate"
-
-[kcat_sources.okp]
-method = "EITLEM"
 
 # Kcat assignment (assign_kcats): one stage, in which the first source with a
 # kcat for a reaction is used. database_top is a BRENDA match without EC

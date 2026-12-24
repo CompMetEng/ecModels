@@ -1,6 +1,7 @@
 """Build and tune ecYeastGEM from the yeast-GEM commit in ``base.toml``.
 
-kcat predictions come from OpenKineticsPredictor (EITLEM), and Stage 3 fits
+kcat predictions come from OpenKineticsPredictor, with the method of
+``[kcat_sources.okp] method`` in ``model_adapter.toml``, and Stage 3 fits
 kcats to measured growth rates and exchange fluxes with CMA-ES.
 
 Each step checkpoints to ``models/`` or ``output/`` and is skipped when
@@ -57,6 +58,8 @@ from geckopy import (
     set_prot_pool_size,
 )
 from geckopy.databases import download_phyl_dist, load_kegg_tsv
+from geckopy.gather_kcats.kcat_assignment import default_okp_method
+from geckopy.gather_kcats.kcat_sources import okp_file
 from geckopy.gather_kcats.write_dlkcat_input import extract_enzyme_substrate_pairs
 from geckopy.kcat_tuning import annotate_from_model, corrections_tsv
 from geckopy.kcat_tuning.evotune import (
@@ -76,9 +79,6 @@ BASE_REPO = "https://github.com/SysBioChalmers/yeast-GEM.git"
 #: The anaerobic condition of the same yeast-GEM commit as the model.
 CONDITION = Path("data") / "conditions" / "anaerobic.yml"
 
-#: Every EITLEM prediction obtained so far, one row per enzyme-substrate pair.
-#: It is read as the stored result of the job in ``OKP_job_eitlem.txt``.
-PREDICTIONS = DATA / "OKP_output_eitlem.csv"
 NEW_PAIRS_TAG = "new"
 
 logger = logging.getLogger("build")
@@ -247,11 +247,27 @@ def kcats(adapter: ModelAdapter) -> None:
 # ------------------------------------------------------------------ OKP
 
 
-def missing_pairs(ec_model) -> pd.DataFrame:
+def okp_tag(adapter: ModelAdapter) -> str:
+    """The file tag of the OKP method of the adapter, for example ``kinform_h``."""
+    return okp_file(default_okp_method(adapter))[len("okp_"):]
+
+
+def predictions_file(adapter: ModelAdapter) -> Path:
+    """Every prediction of the OKP method obtained so far, one row per pair.
+
+    It is the stored result of the job in ``data/OKP_job_<method>.txt``.
+    """
+    return DATA / f"OKP_output_{okp_tag(adapter)}.csv"
+
+
+def missing_pairs(ec_model, adapter: ModelAdapter) -> pd.DataFrame:
     """The enzyme-substrate pairs of the model without a stored prediction."""
     pairs = extract_enzyme_substrate_pairs(ec_model, load_dlkcat_ignore_lists(DATA))
     pairs = pairs[pairs["sequence"].astype(str) != ""]
-    stored = pd.read_csv(PREDICTIONS, dtype=str, keep_default_na=False)
+    file = predictions_file(adapter)
+    if not file.is_file():
+        return pairs
+    stored = pd.read_csv(file, dtype=str, keep_default_na=False)
     known = set(zip(stored["Protein Sequence"], stored["Substrate"]))
     return pairs[[p not in known for p in zip(pairs["sequence"], pairs["smiles"])]]
 
@@ -259,12 +275,17 @@ def missing_pairs(ec_model) -> pd.DataFrame:
 def okp(adapter: ModelAdapter, allow_missing: bool) -> None:
     """Predict a kcat for every pair without one, and add it to the stored ones.
 
-    Submits a job for the reactions that have such a pair and waits for it.
-    A run that stops while the job is in the queue continues with the same job.
-    With ``allow_missing``, the pairs are listed and nothing is submitted.
+    Without a stored result for the method, a job for the whole model is
+    submitted; otherwise one for the reactions with a pair that has no
+    prediction, whose result is merged into the stored ones. Both wait for the
+    job, and a run that stops while the job is in the queue continues with the
+    same job. With ``allow_missing``, the pairs are listed and nothing is
+    submitted.
     """
+    method = default_okp_method(adapter)
+    predictions = predictions_file(adapter)
     ec_model = load_ec_model("ecYeastGEM_stage2_smiles.yml", adapter=adapter)
-    missing = missing_pairs(ec_model)
+    missing = missing_pairs(ec_model, adapter)
     n_pairs = len(missing[["sequence", "smiles"]].drop_duplicates())
     if not n_pairs:
         logger.info("okp: every enzyme-substrate pair has a prediction.")
@@ -277,21 +298,30 @@ def okp(adapter: ModelAdapter, allow_missing: bool) -> None:
     if allow_missing:
         return
 
-    job_file = DATA / f"OKP_job_eitlem__{NEW_PAIRS_TAG}.txt"
+    if not predictions.is_file():
+        _, done = kcats_from_okp(ec_model, adapter=adapter, wait=True, save=False)
+        if not done:
+            raise SystemExit("The OKP job has not finished; run `python build.py okp` again later.")
+        logger.info("%s predictions for the whole model: %s", method, predictions.name)
+        if len(left := missing_pairs(ec_model, adapter)):
+            raise SystemExit(f"The predictor returned no kcat for {len(left)} pairs.")
+        return
+
+    job_file = DATA / f"OKP_job_{okp_tag(adapter)}__{NEW_PAIRS_TAG}.txt"
     _, done = kcats_from_okp(
         ec_model, adapter=adapter, wait=True, save=False, job_tag=NEW_PAIRS_TAG,
         ec_rxns=None if job_file.is_file() else sorted(set(missing["rxn_id"])),
     )
     if not done:
         raise SystemExit("The OKP job has not finished; run `python build.py okp` again later.")
-    new_file = DATA / f"OKP_output_eitlem__{NEW_PAIRS_TAG}.csv"
+    new_file = DATA / f"OKP_output_{okp_tag(adapter)}__{NEW_PAIRS_TAG}.csv"
     merged = pd.concat(
-        [pd.read_csv(f, dtype=str, keep_default_na=False) for f in (PREDICTIONS, new_file)]
+        [pd.read_csv(f, dtype=str, keep_default_na=False) for f in (predictions, new_file)]
     ).drop_duplicates(["Protein Sequence", "Substrate"])
-    merged.to_csv(PREDICTIONS, index=False, lineterminator="\n")
+    merged.to_csv(predictions, index=False, lineterminator="\n")
     for file in (job_file, new_file, DATA / f"OKP_query_{NEW_PAIRS_TAG}.csv"):
         file.unlink(missing_ok=True)
-    if len(left := missing_pairs(ec_model)):
+    if len(left := missing_pairs(ec_model, adapter)):
         raise SystemExit(f"The predictor returned no kcat for {len(left)} pairs.")
 
 
@@ -307,10 +337,10 @@ def stage2(adapter: ModelAdapter, allow_missing: bool) -> None:
         return
 
     ec_model = load_ec_model("ecYeastGEM_stage2_smiles.yml", adapter=adapter)
-    if len(missing_pairs(ec_model)) and not allow_missing:
+    if len(missing_pairs(ec_model, adapter)) and not allow_missing:
         raise SystemExit("Enzyme-substrate pairs without a prediction; run `python build.py okp`.")
     predictions, _ = kcats_from_okp(ec_model, use_stored=True, adapter=adapter)
-    logger.info("OKP (EITLEM) predictions: %d rows", len(predictions))
+    logger.info("OKP (%s) predictions: %d rows", default_okp_method(adapter), len(predictions))
     decisions, _ = assign_kcats(ec_model, uniprot_db=_uniprot(adapter), adapter=adapter)
     logger.info("kcats per stage:\n%s", decisions["stage"].value_counts().to_string())
 

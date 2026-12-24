@@ -110,8 +110,8 @@ everything and overwrites them:
 | `base` | fetches the yeast-GEM commit of `base.toml`, merges its annotation tables into the model, copies its anaerobic condition | `models/yeast-GEM.yml`, `data/conditions/anaerobic.yml` | under a minute |
 | `stage1` | expands yeast-GEM into an ecModel, applies Complex Portal stoichiometry | `models/ecYeastGEM_stage1.yml` | about a minute |
 | `kcats` | fills EC codes, matches BRENDA, resolves metabolite SMILES | `data/kcats/brenda.tsv`, `models/ecYeastGEM_stage2_smiles.yml` | about a minute |
-| `okp` | predicts a kcat for the enzyme-substrate pairs that have none | `data/OKP_output_eitlem.csv` | depends on the predictor's queue |
-| `stage2` | assigns one kcat per reaction, finishes the untuned model | `models/ecYeastGEM_stage2.yml`, `data/kcats/okp_eitlem.tsv`, `output/*_kcatDecisions.tsv` | about two minutes |
+| `okp` | predicts a kcat for the enzyme-substrate pairs that have none | `data/OKP_output_kinform_h.csv` | depends on the predictor's queue |
+| `stage2` | assigns one kcat per reaction, finishes the untuned model | `models/ecYeastGEM_stage2.yml`, `data/kcats/okp_kinform_h.tsv`, `output/*_kcatDecisions.tsv` | about two minutes |
 | `screen` | ranks kcats by how much the measured data can speak to them | `output/kcat_leverage_screen.*` | about 55 minutes |
 | `tune` | fits the highest-leverage kcats with CMA-ES | `models/ecYeastGEM.yml`, `output/corrections.tsv` and the other reports | about 40 minutes |
 
@@ -125,8 +125,9 @@ oversubscribe the machine.
 To build from another yeast-GEM commit, such as that of a release branch,
 run `python build.py base --commit <sha>`. This rewrites `base.toml`.
 
-`okp` submits only pairs without a prediction in
-`data/OKP_output_eitlem.csv`, and adds the result to that file. It needs an
+`okp` submits the whole model when `data/OKP_output_kinform_h.csv` does not
+exist, and otherwise only the pairs without a prediction in that file, adding
+the result to it. It needs an
 OpenKineticsPredictor API key (free, generated at
 <https://predictor.openkinetics.org/api-docs>) in `OKP_API_KEY` or
 `data/okpApiKey.txt`; both stay out of git. When every pair has a
@@ -150,7 +151,7 @@ is likewise untracked.
 | Complex Portal | complexes of taxon 559292, for subunit stoichiometry | `data/ComplexPortal.json` |
 | BRENDA | release 2026.1 (generated 2026-05-28): about 39 000 kcat, 28 000 molecular-weight and 18 000 specific-activity entries, bundled with geckopy | `geckopy/data/brenda/` |
 | KEGG phylogenetic distances | to pick the closest organism when BRENDA has no exact match | `data/PhylDist.mat` |
-| OpenKineticsPredictor | EITLEM kcat predictions | `data/OKP_output_eitlem.csv` |
+| OpenKineticsPredictor | KinForm-H kcat predictions | `data/OKP_output_kinform_h.csv` |
 | Curated kcats | 92 entries with a stated source, covering 219 model kcats | `data/kcats/custom.tsv` |
 | Metabolite lists | currency and ignored metabolites excluded from predictor input; pseudo-reactions excluded from the standard kcat | `data/DLKcat*.tsv`, `data/pseudoRxns.tsv` |
 | Tuning data | see [Tuning data](#tuning-data) | `data/fluxData.tsv`, `data/maxGrowth.tsv`, `data/zeroFlux.tsv` |
@@ -195,9 +196,10 @@ absent. Each match carries an *origin* (1-6) and a wildcard level:
 
 **Predictions.** `find_met_smiles` resolves metabolite SMILES (cached in
 `data/smilesDB.tsv`). `kcats_from_okp` predicts a kcat for the
-enzyme-substrate pairs of the model with the EITLEM method of
-OpenKineticsPredictor; sequences beyond the predictor's 1024-residue limit are
-truncated server-side.
+enzyme-substrate pairs of the model with KinForm-H, the method
+OpenKineticsPredictor uses in geckopy unless `[kcat_sources.okp] method` sets
+another; sequences beyond the 1024-residue limit of the method are truncated
+server-side.
 
 **Assignment.** `assign_kcats` takes, for each reaction, the first source
 with a value, in the order set by `[kcat_assignment]` in
@@ -206,7 +208,7 @@ with a value, in the order set by `[kcat_assignment]` in
 1. `custom`: a curated kcat in `data/kcats/custom.tsv`,
 2. `database_top`: a fuzzy BRENDA match with no EC wildcard and origin
    ≤ 4 (`top_origin_limit = 4`),
-3. `okp`: the EITLEM prediction,
+3. `okp`: the KinForm-H prediction,
 4. `database_bottom`: any other BRENDA match, up to origin 6 and three
    wildcards.
 
@@ -240,7 +242,7 @@ the protein pool fully used.
 | source (`ec.source`) | kcats | prior width in tuning |
 |--------|------:|----------------------:|
 | BRENDA, fuzzy-matched | 2909 | 0.2 |
-| EITLEM prediction | 1464 | 0.25 |
+| KinForm-H prediction | 1464 | 0.25 |
 | `data/kcats/custom.tsv` | 219 | 0.1 |
 | standard kcat | 255 | 0.3 |
 | filled from an isozyme | 3 | 0.3 |
@@ -305,7 +307,7 @@ from their assigned values. The objective is the fit,
 maximum-growth conditions count double against the 33 flux conditions,
 plus a prior term `0.03 · mean((log(k/k0) / sigma0_log)²)` that charges
 for moving a kcat away from its assigned value `k0`. `sigma0_log` is the
-source's prior width (custom 0.1, database 0.2, EITLEM 0.25, other 0.3),
+source's prior width (custom 0.1, database 0.2, prediction 0.25, other 0.3),
 so a trusted source is charged more for the same move. The RMSE quoted
 throughout is the fit term alone. The search runs 212 generations without
 reaching the 0.2 RMSE threshold, and `models/ecYeastGEM.yml` holds the
@@ -316,7 +318,7 @@ best kcat vector it found.
 The RMSE falls from 8.30 to 0.974 (seed 0). Of the 108 searched kcats,
 107 changed, with a median 1.42-fold move; 31 moved by more than 2-fold
 and 8 by more than 5-fold. Median fold change over the searched kcats, by source: database
-1.25, EITLEM 1.78, custom 1.50, unlabelled 1.34. The order does not
+1.25, prediction 1.78, custom 1.50, unlabelled 1.34. The order does not
 follow the prior widths: the custom kcats, which have the narrowest
 prior, moved further than the database ones. The custom kcats that moved
 by more than 2-fold are on ATP synthase, phosphofructokinase,
