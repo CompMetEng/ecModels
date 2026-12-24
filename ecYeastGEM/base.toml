@@ -1,0 +1,5 @@
+# The yeast-GEM commit that ecYeastGEM is built from, and the checksum of
+# models/yeast-GEM.yml. Written by `python build.py base --commit <sha>`.
+version = "9.1.2"
+commit = "439c5729f472303034f91b9a7ad127ff64ed26cf"
+sha256 = "595dab141c81341029e95225916b4e166a5417f2bddf58b31693bab4ef800199"

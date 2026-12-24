@@ -4,7 +4,7 @@ data/PhylDist.mat
 data/okpApiKey.txt
 gurobi.env
 
-# The yeast-GEM release the model is built from, fetched by `build.py`.
+# The annotated yeast-GEM that the model is built from, written by `build.py base`.
 models/yeast-GEM.yml
 # Pipeline checkpoints, rebuilt by `build.py`.
 models/ecYeastGEM_stage1.yml
@@ -14,4 +14,8 @@ models/ecYeastGEM_stage2.yml
 # Run state and logs; the TSVs beside them are the reports.
 output/*.pkl
 output/*.log
-data/OKP_job.txt
+# A job for new enzyme-substrate pairs, removed once its result is stored.
+data/OKP_job_eitlem__new.txt
+data/OKP_output_eitlem__new.csv
+data/OKP_query_new.csv
+__pycache__/
