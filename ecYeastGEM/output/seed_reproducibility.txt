@@ -1,0 +1,28 @@
+Cross-seed reproducibility of the tuned kcats.
+
+Seed 0 is the run in models/ecYeastGEM.yml; seed 1 repeats it with the same settings and tunable set (138 kcats). The two reach similar fits (rmse 1.0899 and 1.0861), and the search leaves several kcats undetermined: where the seeds disagree on a kcat, the objective is flat in that direction.
+
+Corrections at seed 0: 135; at seed 1: 133; in both: 130.
+
+Agreement over the top N corrections ranked by leverage:
+
+     N  same direction  median disagreement  within 2-fold
+    10             70%                2.25x            40%
+    25             64%                1.38x            56%
+    50             64%                1.43x            58%
+   130             61%                1.52x            63%
+
+Among the 44 corrections beyond 2-fold at seed 0, 28 (64%) go the same direction at seed 1, 17 (39%) land within 2-fold of each other and 37 (84%) within 5-fold.
+
+The 9 corrections beyond 5-fold at seed 0, seed 0 vs seed 1:
+
+reaction                   prior      seed 0      seed 1
+r_1166_EXP_19              4.798       43.65       21.08
+r_0079                      0.05      0.4383      0.4673
+r_0109                      1.23       9.508       9.818
+r_1166_EXP_9                3.31      0.6115       1.873
+r_1227_EXP_4               3.169       33.27        24.9
+r_1139_EXP_13              4.798       92.24        59.6
+r_1135_EXP_5               4.798       104.4       124.7
+r_0149                     4.009       31.81       6.163
+r_0723                        20       136.2       53.83
