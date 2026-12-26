@@ -1,12 +1,13 @@
 seed: 0
 generations: 212
 converged: False
-rmse: 6.1056 -> 0.9743
-kcats searched: 108
-kcats changed: 107
-corrections listed: 107
-movement[custom]: {'median_fold': 1.4952060527751452, 'median_fold_moved': 1.4952060527751452, 'frac_near_prior': 0.0, 'n': 9, 'n_moved': 9}
-movement[database]: {'median_fold': 1.2501520425484458, 'median_fold_moved': 1.434605375868764, 'frac_near_prior': 0.22448979591836735, 'n': 49, 'n_moved': 38}
-movement[okp]: {'median_fold': 1.7824213643898918, 'median_fold_moved': 1.7824213643898918, 'frac_near_prior': 0.0, 'n': 44, 'n_moved': 44}
-movement[unlabelled]: {'median_fold': 1.3401129620191232, 'median_fold_moved': 1.3401129620191232, 'frac_near_prior': 0.3333333333333333, 'n': 6, 'n_moved': 4}
+rmse after generation 1: 6.9285
+rmse: 1.0899
+kcats searched: 138
+kcats changed: 135
+corrections listed: 135
+movement[custom]: {'median_fold': 1.192207023328191, 'median_fold_moved': 1.3162077355521067, 'frac_near_prior': 0.16666666666666666, 'n': 12, 'n_moved': 10}
+movement[database]: {'median_fold': 1.4377405512297778, 'median_fold_moved': 1.561584948748882, 'frac_near_prior': 0.0851063829787234, 'n': 47, 'n_moved': 43}
+movement[okp]: {'median_fold': 1.9049433381011716, 'median_fold_moved': 2.023949262439846, 'frac_near_prior': 0.04411764705882353, 'n': 68, 'n_moved': 65}
+movement[unlabelled]: {'median_fold': 1.6170823549159123, 'median_fold_moved': 1.7355552627495368, 'frac_near_prior': 0.18181818181818182, 'n': 11, 'n_moved': 9}
 movement[_ordered]: False

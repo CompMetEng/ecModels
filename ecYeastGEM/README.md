@@ -1,9 +1,9 @@
-# ecYeastGEM 9.1.1
+# ecYeastGEM 9.1.2
 
 The enzyme-constrained version of [yeast-GEM](https://github.com/SysBioChalmers/yeast-GEM)
-**9.1.1**, built with [geckopy](https://github.com/CompMetEng/geckopy)
+**9.1.2**, built with [geckopy](https://github.com/CompMetEng/geckopy)
 and tuned against measured growth rates and exchange fluxes with CMA-ES.
-It is derived from the `v9.1.1` release of yeast-GEM and describes that
+It is derived from the `v9.1.2` release of yeast-GEM and describes that
 release only: the reaction and gene identifiers of later yeast-GEM
 versions are not guaranteed to match it.
 
@@ -29,15 +29,12 @@ adapter = ModelAdapter.from_folder("ecModels/ecYeastGEM")
 model = load_ec_model("ecYeastGEM.yml", adapter=adapter)  # read from ecModels/ecYeastGEM/models/
 model.reactions.get_by_id(adapter.params.c_source).lower_bound = -1000  # unconstrained glucose
 model.objective = adapter.params.bio_rxn
-print(model.optimize().objective_value)                                  # 0.4111 /h
+print(model.optimize().objective_value)                                  # 0.4100 /h
 ```
 
-### With geckopy 4.0.0b3 or later, or in MATLAB
+### Without the model adapter, or in MATLAB
 
-`model_adapter.toml` is written for the geckopy version in
-`requirements.txt`, and geckopy 4.0.0b3 and later versions give an error
-when they read it. The model file does not depend on it: geckopy, and RAVEN
-in MATLAB, open the file by its path, without a model adapter. The
+geckopy, and RAVEN in MATLAB, also open the model file by its path. The
 reactions are then named by their identifiers: `r_1714` is the exchange of
 glucose and `r_2111` is growth.
 
@@ -49,7 +46,7 @@ path = Path("ecModels/ecYeastGEM/models/ecYeastGEM.yml").resolve()
 model = load_ec_model(path)                              # a full path needs no adapter
 model.reactions.get_by_id("r_1714").lower_bound = -1000  # unconstrained glucose
 model.objective = "r_2111"
-print(model.optimize().objective_value)                  # 0.4111 /h
+print(model.optimize().objective_value)                  # 0.4100 /h
 ```
 
 ```matlab
@@ -57,27 +54,28 @@ ecModel = readYAMLmodel('ecModels/ecYeastGEM/models/ecYeastGEM.yml');
 ecModel = setParam(ecModel, 'lb', 'r_1714', -1000);  % unconstrained glucose
 ecModel = setParam(ecModel, 'obj', 'r_2111', 1);
 sol = solveLP(ecModel);
-sol.f                                                % 0.4111 /h
+sol.f                                                % 0.4100 /h
 ```
 
 A function that reads parameters of the project, such as the tuning, needs
-the model adapter and therefore the version in `requirements.txt`.
+the model adapter.
 
 ## Status
 
 | | |
 |---|---|
-| Base model | yeast-GEM 9.1.1 (release `v9.1.1`): 4105 reactions, 2748 metabolites, 1143 genes |
-| ecModel | 8010 reactions, 1144 enzymes (1143 gene products and the `standard` pseudo-enzyme), 4850 enzyme-constrained reaction entries |
-| kcats | 4850, all positive; median 11 1/s |
+| Base model | yeast-GEM 9.1.2 (release `v9.1.2`): 4105 reactions, 2749 metabolites, 1146 genes |
+| ecModel | 8204 reactions, 1147 enzymes (1146 gene products and the `standard` pseudo-enzyme), 5003 enzyme-constrained reaction entries |
+| kcats | 5003, all positive; median 5.3 1/s |
 | Protein budget | `prot_pool_exchange` upper bound 125 mg/gDW |
-| Maximum growth, glucose unconstrained | 0.1897 /h before tuning, **0.4111 /h** after (measured 0.41) |
-| Fit to the tuning data | RMSE 6.11 before tuning, **0.974** after (a second seed: 0.892) |
-| Kcats tuned | 108 searched, 107 moved, 31 by more than 2-fold |
+| Maximum growth, glucose unconstrained | 0.1689 /h before tuning, **0.4100 /h** after (measured 0.41) |
+| Fit to the tuning data | RMSE 7.69 before tuning, **1.090** after (a second seed: 1.086) |
+| Kcats tuned | 138 searched, 135 moved, 47 by more than 2-fold |
 
 The RMSE is measured on the same 33 flux conditions and 8 maximum growth
-rates the kcats were fitted to. It is an in-sample fit, not a held-out
-validation.
+rates the kcats were fitted to. It is an in-sample fit. The held-out test
+of [Validation on data the tuning did not see](#validation-on-data-the-tuning-did-not-see)
+leaves 10 of those conditions out.
 
 ## Layout
 
@@ -85,7 +83,7 @@ validation.
 |------|------------|
 | `model_adapter.toml` | organism parameters, kcat trust tiers, CMA-ES settings |
 | `build.py` | the pipeline, one subcommand per stage |
-| `models/yeast-GEM.yml` | yeast-GEM 9.1.1, fetched by `build.py` and not tracked |
+| `models/yeast-GEM.yml` | yeast-GEM 9.1.2, fetched by `build.py` and not tracked |
 | `anaerobic.py` | the anaerobic switch the tuner applies to oxygen-free conditions |
 | `requirements.txt` | the geckopy version the model is built with |
 | `data/` | database snapshots, curated kcats and the experimental data tuned against |
@@ -99,8 +97,8 @@ pip install -r requirements.txt
 python build.py all --n-proc 32
 ```
 
-Run from this folder (`ecYeastGEM`). `requirements.txt` pins geckopy to
-the version that reproduces the model.
+Run from this folder (`ecYeastGEM`), in a new environment.
+`requirements.txt` pins the version of every package that the build uses.
 
 Each step skips itself when its output is already on disk, so a run can
 be interrupted and resumed, or driven one step at a time. The tuned model
@@ -108,27 +106,40 @@ and the reports are tracked; `screen` and `tune` are skipped only when
 their run files (`output/*.pkl`) exist, so a fresh clone rebuilds
 everything and overwrites them:
 
-| step | does | output | time at 32 cores |
+| step | does | output | time at 32 cores with HiGHS |
 |------|------|--------|-----------------|
-| `stage1` | fetches yeast-GEM 9.1.1, expands it into an ecModel, applies Complex Portal stoichiometry | `models/yeast-GEM.yml`, `models/ecYeastGEM_stage1.yml` | under a minute |
-| `kcats` | fills EC codes, matches BRENDA, resolves metabolite SMILES | `output/kcat_list_brenda.*`, `models/ecYeastGEM_stage2_smiles.yml` | about a minute |
-| `okp-submit` | submits enzyme-substrate pairs to OpenKineticsPredictor | `data/OKP.csv`, `data/OKP_job.txt` | depends on the predictor's queue |
-| `okp-fetch` | merges every kcat source, finishes the model | `models/ecYeastGEM_stage2.yml`, `output/kcat_list_*.tsv` | about a minute |
-| `screen` | ranks kcats by how much the measured data can speak to them | `output/kcat_leverage_screen.*` | about 55 minutes |
-| `tune` | fits the highest-leverage kcats with CMA-ES | `models/ecYeastGEM.yml`, `output/corrections.tsv` and the other reports | about 40 minutes |
+| `base` | fetches the yeast-GEM commit of `base.toml`, merges its annotation tables into the model, copies its anaerobic condition | `models/yeast-GEM.yml`, `data/conditions/anaerobic.yml` | under a minute |
+| `stage1` | expands yeast-GEM into an ecModel, applies Complex Portal stoichiometry | `models/ecYeastGEM_stage1.yml` | about a minute |
+| `kcats` | fills EC codes, matches BRENDA, resolves metabolite SMILES | `data/kcats/brenda.tsv`, `models/ecYeastGEM_stage2_smiles.yml` | about a minute |
+| `okp` | predicts a kcat for every enzyme-substrate pair, when the stored predictions are not those of the model | `data/kcats/okp_kinform_h.tsv` | depends on the predictor's queue |
+| `stage2` | assigns one kcat per reaction, finishes the untuned model | `models/ecYeastGEM_stage2.yml`, `output/*_kcatDecisions.tsv` | about two minutes |
+| `screen` | ranks kcats by how much the measured data can speak to them | `output/kcat_leverage_screen.*` | about two hours |
+| `tune` | fits the highest-leverage kcats with CMA-ES | `models/ecYeastGEM.yml`, `output/corrections.tsv` and the other reports | about 1.5 hours |
 
 `tune` takes `--seed` (default 0) and `--target-impact-share` (default
 0.95, see [Choosing how many kcats to tune](#choosing-how-many-kcats-to-tune)).
 Only `screen` and `tune` are parallel; `--n-proc` sets their worker
-count. A `gurobi.env` next to `build.py` containing `Threads 1` keeps
-each worker's LP solve single-threaded so the workers do not
-oversubscribe the machine.
+count. `--solver` sets the LP solver of every step, HiGHS unless given,
+which is the solver `requirements.txt` pins. With Gurobi, a `gurobi.env`
+next to `build.py` containing `Threads 1` keeps each worker's LP solve
+single-threaded so the workers do not oversubscribe the machine.
 
-`okp-submit` needs an OpenKineticsPredictor API key (free, generated at
+To build from another yeast-GEM commit, such as that of a release branch,
+run `python build.py base --commit <sha>`. This rewrites `base.toml`.
+
+`okp` submits the whole model when `data/kcats/okp_kinform_h.tsv` does not
+exist, or when the enzymes, sequences or SMILES of the model differ from
+those that the header of the file records. The result replaces the file. A new
+job needs an OpenKineticsPredictor API key (free, generated at
 <https://predictor.openkinetics.org/api-docs>) in `OKP_API_KEY` or
-`data/okpApiKey.txt`; both stay out of git. The predictor's output is
-stored in `data/OKP_output.csv`, and `okp-fetch` uses that file when it
-is present, so a rebuild needs neither the key nor the network.
+`data/okpApiKey.txt`; both stay out of git. For the model of `base.toml`, the
+stored predictions are used and no key is needed. `stage2` stops when the
+predictions are not those of the model; `--allow-missing` skips this check, for
+tests of the build.
+
+`python metrics.py` writes the size of the tuned model, its kcats per
+source, its error on the tuning data, the maximum growth rates and a
+simulated chemostat to `output/metrics.json`.
 `data/PhylDist.mat` is downloaded from RAVEN on the first `kcats` run and
 is likewise untracked.
 
@@ -136,16 +147,17 @@ is likewise untracked.
 
 | input | what | where |
 |-------|------|-------|
-| yeast-GEM 9.1.1 | the conventional model, downloaded from the `v9.1.1` release of yeast-GEM and checked against a sha256 | `models/yeast-GEM.yml` |
+| yeast-GEM | the conventional model with its annotation tables, at the commit in `base.toml`, checked against a sha256 | `models/yeast-GEM.yml` |
+| Anaerobic condition | `data/conditions/anaerobic.yml` of the same yeast-GEM commit | `data/conditions/anaerobic.yml` |
 | UniProt | reviewed *S. cerevisiae* proteome UP000002311: sequences, molecular weights, EC codes | `data/uniprot.tsv` |
 | KEGG | organism `sce`: gene links and EC codes | `data/kegg.tsv` |
 | Complex Portal | complexes of taxon 559292, for subunit stoichiometry | `data/ComplexPortal.json` |
 | BRENDA | release 2026.1 (generated 2026-05-28): about 39 000 kcat, 28 000 molecular-weight and 18 000 specific-activity entries, bundled with geckopy | `geckopy/data/brenda/` |
 | KEGG phylogenetic distances | to pick the closest organism when BRENDA has no exact match | `data/PhylDist.mat` |
-| OpenKineticsPredictor | EITLEM kcat predictions | `data/OKP.csv`, `data/OKP_output.csv` |
-| Curated kcats | 92 entries with a stated source, covering 219 model kcats | `data/customKcats.tsv` |
+| OpenKineticsPredictor | KinForm-H kcat predictions | `data/kcats/okp_kinform_h.tsv` |
+| Curated kcats | 92 entries with a stated source, covering 219 model kcats | `data/kcats/custom.tsv` |
 | Metabolite lists | currency and ignored metabolites excluded from predictor input; pseudo-reactions excluded from the standard kcat | `data/DLKcat*.tsv`, `data/pseudoRxns.tsv` |
-| Tuning data | see [Tuning data](#tuning-data) | `data/evotune*.tsv` |
+| Tuning data | see [Tuning data](#tuning-data) | `data/fluxData.tsv`, `data/maxGrowth.tsv`, `data/zeroFlux.tsv` |
 
 ## How the model is built
 
@@ -186,39 +198,36 @@ absent. Each match carries an *origin* (1-6) and a wildcard level:
 | 6 | any organism, specific activity × molecular weight |
 
 **Predictions.** `find_met_smiles` resolves metabolite SMILES (cached in
-`data/smilesDB.tsv`). `submit_open_kinetics_predictor` sends the model's
-enzyme-substrate pairs (2744 of them) to OpenKineticsPredictor with the
-EITLEM method; sequences beyond the predictor's 1024-residue limit are
-truncated server-side. Parsing the answer gives 4204 prediction rows.
+`data/smilesDB.tsv`). `kcats_from_okp` predicts a kcat for the
+enzyme-substrate pairs of the model with KinForm-H, the method
+OpenKineticsPredictor uses in geckopy unless `[kcat_sources.okp] method` sets
+another; sequences beyond the 1024-residue limit of the method are truncated
+server-side.
 
-**Merging.** `merge_kcats` keeps, for each reaction, the highest-ranked
-source available:
+**Assignment.** `assign_kcats` takes, for each reaction, the first source
+with a value, in the order set by `[kcat_assignment]` in
+`model_adapter.toml`:
 
-1. `database_exact`: a measured value the predictor service returned from
-   BRENDA or Sabio-RK,
+1. `custom`: a curated kcat in `data/kcats/custom.tsv`,
 2. `database_top`: a fuzzy BRENDA match with no EC wildcard and origin
-   ≤ 4 (`top_origin_limit=4`),
-3. `uniprot`: a UniProt-curated value,
-4. `EITLEM-Kinetics`: the prediction,
-5. `database_bottom`: any other BRENDA match, up to origin 6 and three
+   ≤ 4 (`top_origin_limit = 4`),
+3. `okp`: the KinForm-H prediction,
+4. `database_bottom`: any other BRENDA match, up to origin 6 and three
    wildcards.
 
 Origins 5 and 6 are specific-activity-derived, so they rank below a
-prediction; they are used only where no prediction exists.
+prediction; they are used only where no prediction exists. Two steps fill
+the gaps:
 
-**Curation and gap filling**, in this order:
+1. a reaction with no kcat takes the mean of its sibling isozymes' kcats,
+2. a `standard` pseudo-enzyme (median UniProt molecular weight) with a
+   standard kcat (the median of the assigned kcats, per subsystem where
+   there are enough) is attached to reactions that have no gene
+   association, and enzyme-associated reactions that still have no kcat
+   take the standard kcat, so every constrained reaction carries a protein
+   cost.
 
-1. `apply_custom_kcats` overrides reactions listed in
-   `data/customKcats.tsv` (three matching modes, by enzyme set and/or
-   reaction list),
-2. `fill_kcats_from_isozymes` gives a reaction with no kcat the mean of
-   its sibling isozymes' kcats,
-3. `assign_standard_kcat` adds a `standard` pseudo-enzyme (median UniProt
-   molecular weight) and a standard kcat (the median of the assigned
-   kcats, per subsystem where there are enough). It attaches them to
-   reactions that have no gene association, and gives the standard kcat
-   to enzyme-associated reactions that still have none, so every
-   constrained reaction carries a protein cost.
+`output/*_kcatDecisions.tsv` lists the source of the kcat of each reaction.
 
 **Constraints and budget.** `apply_kcat_constraints` writes each kcat into
 the stoichiometry: reaction *r* consumes `subunits · MW / (kcat · 3600)`
@@ -228,23 +237,23 @@ of its enzyme's usage metabolite, with MW in Da and kcat in 1/s.
 where `p_tot` is total protein per dry weight, `f` the fraction that is
 model enzymes and `sigma` their average saturation.
 
-The finished stage 2 model grows at 0.1897 /h on unlimited glucose, with
+The finished stage 2 model grows at 0.1689 /h on unlimited glucose, with
 the protein pool fully used.
 
-### Where the 4850 kcats come from
+### Where the 5003 kcats come from
 
 | source (`ec.source`) | kcats | prior width in tuning |
 |--------|------:|----------------------:|
-| BRENDA, fuzzy-matched | 2909 | 0.2 |
-| EITLEM prediction | 1464 | 0.25 |
-| `data/customKcats.tsv` | 219 | 0.1 |
-| standard kcat | 255 | 0.3 |
+| BRENDA, fuzzy-matched | 2912 | 0.2 |
+| KinForm-H prediction | 1600 | 0.25 |
+| `data/kcats/custom.tsv` | 219 | 0.1 |
+| standard kcat | 269 | 0.3 |
 | filled from an isozyme | 3 | 0.3 |
 
-The BRENDA-matched kcats by origin: 214, 687, 693, 635, 542 and 138 for
+The BRENDA-matched kcats by origin: 214, 688, 693, 637, 542 and 138 for
 origins 1 to 6. Twenty-four kcats are below 10⁻³ 1/s (the lowest is
 1.6×10⁻⁴) and are worth checking against the literature. Curate any of
-them at the source in `data/customKcats.tsv`.
+them at the source in `data/kcats/custom.tsv`.
 
 ## Tuning
 
@@ -252,16 +261,17 @@ them at the source in `data/customKcats.tsv`.
 
 | file | content |
 |------|---------|
-| `evotuneFluxData.tsv` | 33 conditions (30 on glucose, 2 on fructose, 1 on sucrose): growth rate and exchange fluxes |
-| `evotuneMaxGrowth.tsv` | 8 maximum growth rates, one carbon source each, uptake unconstrained (glucose, fructose, sucrose, galactose, maltose, mannose, acetate, ethanol) |
-| `evotuneZeroExch.tsv` | 219 reactions assumed to carry no flux in any condition |
+| `fluxData.tsv` | 33 conditions (30 on glucose, 2 on fructose, 1 on sucrose): growth rate and exchange fluxes |
+| `maxGrowth.tsv` | 8 maximum growth rates, one carbon source each, uptake unconstrained (glucose, fructose, sucrose, galactose, maltose, mannose, acetate, ethanol) |
+| `zeroFlux.tsv` | 219 reactions assumed to carry no flux in any condition |
 
-Oxygen-free conditions are simulated through `anaerobic.py`.
+Conditions without oxygen are simulated with the anaerobic condition of
+yeast-GEM, applied by `anaerobic.py`.
 
 ### Screen
 
 `screen` moves each group of tied isozyme copies up and down two-fold and
-records the largest change in RMSE, for each of the 4312 groups. The
+records the largest change in RMSE, for each of the 4457 groups. The
 leverage is weighted by the source's prior width, so a trusted kcat needs
 proportionally more measured effect to rank alongside an untrusted one.
 `output/kcat_leverage_screen.tsv` is useful for curation on its own: it
@@ -300,7 +310,7 @@ from their assigned values. The objective is the fit,
 maximum-growth conditions count double against the 33 flux conditions,
 plus a prior term `0.03 · mean((log(k/k0) / sigma0_log)²)` that charges
 for moving a kcat away from its assigned value `k0`. `sigma0_log` is the
-source's prior width (custom 0.1, database 0.2, EITLEM 0.25, other 0.3),
+source's prior width (custom 0.1, database 0.2, prediction 0.25, other 0.3),
 so a trusted source is charged more for the same move. The RMSE quoted
 throughout is the fit term alone. The search runs 212 generations without
 reaching the 0.2 RMSE threshold, and `models/ecYeastGEM.yml` holds the
@@ -308,19 +318,29 @@ best kcat vector it found.
 
 ### Result
 
-The RMSE falls from 6.11 to 0.974 (seed 0). Of the 108 searched kcats,
-107 changed, with a median 1.42-fold move; 31 moved by more than 2-fold
-and 8 by more than 5-fold. Median fold change over the searched kcats, by source: database
-1.25, EITLEM 1.78, custom 1.50, unlabelled 1.34. The order does not
-follow the prior widths: the custom kcats, which have the narrowest
-prior, moved further than the database ones. The custom kcats that moved
-by more than 2-fold are on ATP synthase, phosphofructokinase,
-fructose-bisphosphate aldolase and glyceraldehyde-3-phosphate
-dehydrogenase.
+The RMSE falls from 7.69 to 1.090 (seed 0). Of the 138 searched kcats,
+135 changed, with a median 1.65-fold move; 47 moved by more than 2-fold
+and 9 by more than 5-fold. Median fold change over the searched kcats, by
+source: custom 1.19, database 1.44, unlabelled 1.74, prediction 1.90. The
+order follows the prior widths, which charge a custom kcat most for the
+same move. The two custom kcats that moved by more than 2-fold are on
+fructose-bisphosphate aldolase (32.5 to 74.0 1/s) and on one copy of
+glyceraldehyde-3-phosphate dehydrogenase (`r_0486`, 29.0 to 100.8 1/s).
 
-Leverage is concentrated: the top 5 corrections carry 46% of it, the top
-10 67%, the top 25 81% and the top 50 95%. Four of the top five are
-isozyme copies of `r_1166`.
+Leverage is concentrated: the top 5 corrections carry 30% of it, the top
+10 49%, the top 25 70% and the top 50 85%. Seven of the top ten are
+isozyme copies of `r_1166`, glucose transport.
+
+### Validation on data the tuning did not see
+
+The 10 aerobic glucose chemostat conditions of van Hoek et al. (1998)
+were removed from `data/fluxData.tsv`, and the screen and the tuning were
+repeated on the remaining 23 conditions with both seeds. The error of the
+resulting models on those 10 conditions is 1.01 (seed 0) and 0.70 (seed
+1), against 1.85 for the untuned model and 1.00 and 1.04 for the models
+tuned with them. The tuning therefore transfers to conditions it did not
+see, rather than fitting those rows alone. The models of this test are
+not part of the release.
 
 ## Reading the tuning result
 
@@ -332,24 +352,28 @@ itself:
 - `kcat_leverage_screen.tsv`: what the data could speak to at all.
 - `cmaes_trace.tsv`: best-so-far RMSE and objective per generation.
 - `tuning_summary.txt`: how far the fit moved, by source.
-- `seed_reproducibility.txt`: a second seed's run against the first.
-- `kcat_list_brenda.tsv`, `kcat_list_okp.tsv`, `kcat_list_merged.tsv`:
-  the candidate kcats before and after merging.
+- `seed_reproducibility.txt`: a second seed's run against the first,
+  written by `seed_report.py` from the two `corrections.tsv`.
+- `metrics.json`: size, kcat sources, error, maximum growth rates,
+  anaerobic growth and the chemostat, written by `metrics.py`.
+- `yeastGEM_v9.1.2_kcatDecisions.tsv`: the source of each kcat.
+- `data/kcats/brenda.tsv` and `data/kcats/okp_kinform_h.tsv`: the
+  candidate kcats each source offered, before the assignment chose.
 
 **Which corrections to trust.** A second seed reaches a similar fit
-(0.892) but moves some kcats differently, so a kcat the seeds disagree on
-is undetermined by the data. Of the 31 corrections beyond 2-fold, 22
-(71%) go the same direction at the second seed and 29 (94%) land within
-5-fold of each other. Of the eight beyond 5-fold, three agree closely
-across seeds: `r_0079` (phosphoribosylformylglycinamidine synthase, 0.05
-→ 0.37 and 0.39), `r_0109` (acetyl-CoA carboxylase, 1.23 → 8.1 and 7.1)
-and `r_1134_EXP_6` (1.23 → 6.4 and 7.0). `r_0961` (pyruvate
-dehydrogenase, 37.9 → 761 and 529) agrees on direction and rough size.
-`r_2491` moves in opposite directions and the adenylate kinase pair
-(`r_0149`, `r_0150`) disagrees on size, so those are undetermined.
+(1.086 against 1.090) but moves some kcats differently, so a kcat the
+seeds disagree on is undetermined by the data. Of the 44 corrections
+beyond 2-fold that both seeds make, 28 (64%) go the same direction at the
+second seed and 37 (84%) land within 5-fold of each other. Of the nine
+beyond 5-fold at seed 0, three agree closely across seeds: `r_0079`
+(phosphoribosylformylglycinamidine synthetase, 0.05 → 0.44 and 0.47),
+`r_0109` (acetyl-CoA carboxylase, 1.23 → 9.5 and 9.8) and `r_1135_EXP_5`
+(galactose transport, 4.8 → 104 and 125). `r_0149` (adenylate kinase, 4.0
+→ 31.8 and 6.2) and `r_0723` (mannose-6-phosphate isomerase, 20 → 136 and
+54) agree on direction only, so their size is undetermined.
 `output/seed_reproducibility.txt` has the full table.
 
 A correction that both seeds make, to a database value, is a candidate
-for curation at the source: put it in `data/customKcats.tsv` with its
+for curation at the source: put it in `data/kcats/custom.tsv` with its
 reference and rebuild. A kcat the seeds disagree on carries the fit
 without saying anything about that enzyme.

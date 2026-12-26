@@ -1,0 +1,234 @@
+{
+ "model": "ecYeastGEM.yml",
+ "base": {
+  "version": "9.1.2",
+  "commit": "439c5729f472303034f91b9a7ad127ff64ed26cf"
+ },
+ "built_with": {
+  "geckopy": "4.0.0b3",
+  "raven-toolbox": "3.0.0",
+  "cobra": "0.32.1",
+  "cma": "4.6.0"
+ },
+ "solver": "raven_toolbox.utils.highs_interface",
+ "size": {
+  "reactions": 8204,
+  "enzymes": 1147,
+  "kcats": 5003
+ },
+ "protein_pool": 125.0,
+ "kcat_sources": {
+  "brenda": 2912,
+  "custom": 219,
+  "isozymes": 3,
+  "okp_kinform_h": 1600,
+  "standard": 269
+ },
+ "fit": {
+  "rmse": 1.0899
+ },
+ "maximum_growth": [
+  {
+   "carbon_source": "fructose",
+   "measured": 0.338,
+   "model": 0.3395
+  },
+  {
+   "carbon_source": "glucose",
+   "measured": 0.41,
+   "model": 0.41
+  },
+  {
+   "carbon_source": "ethanol",
+   "measured": 0.12,
+   "model": 0.1218
+  },
+  {
+   "carbon_source": "mannose",
+   "measured": 0.33,
+   "model": 0.3296
+  },
+  {
+   "carbon_source": "galactose",
+   "measured": 0.28,
+   "model": 0.2402
+  },
+  {
+   "carbon_source": "acetate",
+   "measured": 0.17,
+   "model": 0.0258
+  },
+  {
+   "carbon_source": "maltose",
+   "measured": 0.4,
+   "model": 0.4001
+  },
+  {
+   "carbon_source": "sucrose",
+   "measured": 0.39,
+   "model": 0.4096
+  }
+ ],
+ "anaerobic_growth": 0.353,
+ "chemostat": {
+  "model": [
+   {
+    "growth": 0.025,
+    "glucose": 0.327,
+    "oxygen": 0.877,
+    "ethanol": 0.0,
+    "co2": 0.932
+   },
+   {
+    "growth": 0.05,
+    "glucose": 0.618,
+    "oxygen": 1.534,
+    "ethanol": 0.0,
+    "co2": 1.645
+   },
+   {
+    "growth": 0.1,
+    "glucose": 1.2,
+    "oxygen": 2.85,
+    "ethanol": 0.0,
+    "co2": 3.071
+   },
+   {
+    "growth": 0.15,
+    "glucose": 1.781,
+    "oxygen": 4.165,
+    "ethanol": 0.0,
+    "co2": 4.497
+   },
+   {
+    "growth": 0.2,
+    "glucose": 2.948,
+    "oxygen": 6.018,
+    "ethanol": 0.0,
+    "co2": 7.056
+   },
+   {
+    "growth": 0.25,
+    "glucose": 6.411,
+    "oxygen": 5.3,
+    "ethanol": 2.247,
+    "co2": 11.212
+   },
+   {
+    "growth": 0.28,
+    "glucose": 8.751,
+    "oxygen": 4.662,
+    "ethanol": 8.204,
+    "co2": 15.697
+   },
+   {
+    "growth": 0.3,
+    "glucose": 10.311,
+    "oxygen": 4.237,
+    "ethanol": 12.175,
+    "co2": 18.688
+   },
+   {
+    "growth": 0.32,
+    "glucose": 11.87,
+    "oxygen": 3.813,
+    "ethanol": 16.146,
+    "co2": 21.678
+   },
+   {
+    "growth": 0.35,
+    "glucose": 14.221,
+    "oxygen": 3.198,
+    "ethanol": 22.079,
+    "co2": 26.186
+   },
+   {
+    "growth": 0.38,
+    "glucose": 16.77,
+    "oxygen": 2.714,
+    "ethanol": 27.125,
+    "co2": 30.682
+   },
+   {
+    "growth": 0.4,
+    "glucose": 20.25,
+    "oxygen": 2.803,
+    "ethanol": 33.731,
+    "co2": 37.416
+   }
+  ],
+  "measured": [
+   {
+    "growth": 0.025,
+    "glucose": 0.3,
+    "oxygen": 0.73102,
+    "ethanol": 0.0,
+    "co2": 0.75198
+   },
+   {
+    "growth": 0.05,
+    "glucose": 0.6,
+    "oxygen": 1.3251,
+    "ethanol": 0.0,
+    "co2": 1.3697
+   },
+   {
+    "growth": 0.1,
+    "glucose": 1.1,
+    "oxygen": 2.3167,
+    "ethanol": 0.0,
+    "co2": 2.4007
+   },
+   {
+    "growth": 0.15,
+    "glucose": 1.7,
+    "oxygen": 3.5066,
+    "ethanol": 0.0,
+    "co2": 3.6379
+   },
+   {
+    "growth": 0.2,
+    "glucose": 2.3,
+    "oxygen": 4.6966,
+    "ethanol": 0.0,
+    "co2": 4.8751
+   },
+   {
+    "growth": 0.25,
+    "glucose": 2.8,
+    "oxygen": 5.6881,
+    "ethanol": 0.0,
+    "co2": 5.906
+   },
+   {
+    "growth": 0.28,
+    "glucose": 3.4,
+    "oxygen": 6.6773,
+    "ethanol": 0.11,
+    "co2": 7.0413
+   },
+   {
+    "growth": 0.3,
+    "glucose": 4.5,
+    "oxygen": 6.012,
+    "ethanol": 2.3,
+    "co2": 8.5667
+   },
+   {
+    "growth": 0.35,
+    "glucose": 8.6,
+    "oxygen": 5.3809,
+    "ethanol": 9.5,
+    "co2": 15.2091
+   },
+   {
+    "growth": 0.4,
+    "glucose": 11.1,
+    "oxygen": 5.0171,
+    "ethanol": 13.9,
+    "co2": 19.3207
+   }
+  ],
+  "source": "doi:10.1128/AEM.64.11.4226-4233.1998"
+ }
+}

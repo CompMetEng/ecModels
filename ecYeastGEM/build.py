@@ -1,65 +1,66 @@
-"""Build and tune ecYeastGEM from yeast-GEM 9.1.1.
+"""Build and tune ecYeastGEM from the yeast-GEM commit in ``base.toml``.
 
-Stages match the GECKO Nature Protocols paper and geckopy's
-``tutorials/full_ecModel/protocol.py``; the differences are that kcat
-predictions come from OpenKineticsPredictor (EITLEM) rather than a
-shipped DLKcat file, and that Stage 3 fits kcats to measured growth
-rates and exchange fluxes with CMA-ES instead of sensitivity tuning.
+kcat predictions come from OpenKineticsPredictor, with the method of
+``[kcat_sources.okp] method`` in ``model_adapter.toml``, and Stage 3 fits
+kcats to measured growth rates and exchange fluxes with CMA-ES.
 
 Each step checkpoints to ``models/`` or ``output/`` and is skipped when
 its output already exists, so the long ones can be run separately::
 
-    python build.py stage1      # yeast-GEM 9.1.1 -> ecModel structure
+    python build.py base        # annotated yeast-GEM of base.toml
+    python build.py stage1      # yeast-GEM -> ecModel structure
     python build.py kcats       # EC codes, BRENDA, SMILES
-    python build.py okp-submit  # submit the EITLEM prediction job
-    python build.py okp-fetch   # collect it, merge, finish Stage 2
+    python build.py okp         # predict the kcats
+    python build.py stage2      # assign the kcats, protein pool
     python build.py screen      # kcat leverage screen
     python build.py tune        # CMA-ES, writes models/ecYeastGEM.yml
     python build.py all         # every step above, in order
 
-``okp-submit`` needs an OpenKineticsPredictor API key, from
-``OKP_API_KEY`` or ``data/okpApiKey.txt`` (both untracked).
+``python build.py base --commit <sha>`` changes the base to another commit of
+yeast-GEM. ``okp`` needs an OpenKineticsPredictor API key when the stored
+predictions are not those of the model, from ``OKP_API_KEY`` or
+``data/okpApiKey.txt`` (both untracked).
 """
 from __future__ import annotations
 
 import argparse
-import logging
 import hashlib
+import logging
 import multiprocessing
+import os
 import pickle
+import shutil
+import subprocess
 import sys
-import urllib.request
+import tempfile
+import tomllib
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from cobra import Configuration as CobraConfiguration
 
 from geckopy import (
     ModelAdapter,
     apply_complex_data,
-    apply_custom_kcats,
-    apply_kcat_constraints,
-    apply_kcat_list,
-    assign_standard_kcat,
+    assign_kcats,
     fill_eccodes_from_database,
-    fill_kcats_from_isozymes,
     find_met_smiles,
-    fuzzy_kcat_matching,
+    kcats_from_brenda,
+    kcats_from_okp,
     load_brenda_data,
     load_conventional_gem,
     load_ec_model,
     load_phyl_dist,
     load_uniprot_tsv,
     make_ec_model,
-    merge_kcats,
     save_ec_model,
     set_prot_pool_size,
+    update_kcat_sources,
 )
 from geckopy.databases import download_phyl_dist, load_kegg_tsv
-from geckopy.gather_kcats.open_kinetics_predictor import (
-    fetch_open_kinetics_predictor,
-    submit_open_kinetics_predictor,
-)
+from geckopy.gather_kcats.kcat_assignment import default_okp_method
+from geckopy.gather_kcats.kcat_sources import okp_file
 from geckopy.kcat_tuning import annotate_from_model, corrections_tsv
 from geckopy.kcat_tuning.evotune import (
     cmaes_kcat_tuning,
@@ -73,28 +74,10 @@ DATA = ROOT / "data"
 MODELS = ROOT / "models"
 OUTPUT = ROOT / "output"
 
-#: Reaction kcats are taken from the first tier that has one: an exact
-#: experimental measurement OKP found, then a high-confidence fuzzy
-#: BRENDA match, then a UniProt-curated value, then the EITLEM
-#: prediction, and only then a weak fuzzy BRENDA match.
-#:
-#: The predictor's entry is its *output* label, not the method id in
-#: `[okp] method`: OKP answers an EITLEM job with "Prediction from
-#: EITLEM-Kinetics", which `parse_okp_output` tags "OKP-EITLEM-Kinetics".
-#: A name that does not match is dropped from the merge, with a warning.
-SOURCE_PRIORITY = [
-    "database_exact", "database_top", "uniprot", "EITLEM-Kinetics",
-    "database_bottom",
-]
-
-#: The yeast-GEM release this ecModel is built from, and the checksum of
-#: its ``model/yeast-GEM.yml``.
-BASE_TAG = "v9.1.1"
-BASE_SHA256 = "2ddfaaa73ead41ab243127d1b34fa56db2c86052f6eabcd12bb4eea93947dc17"
-BASE_URL = (
-    "https://raw.githubusercontent.com/SysBioChalmers/yeast-GEM/"
-    f"{BASE_TAG}/model/yeast-GEM.yml"
-)
+BASE_FILE = ROOT / "base.toml"
+BASE_REPO = "https://github.com/SysBioChalmers/yeast-GEM.git"
+#: The anaerobic condition of the same yeast-GEM commit as the model.
+CONDITION = Path("data") / "conditions" / "anaerobic.yml"
 
 logger = logging.getLogger("build")
 
@@ -102,28 +85,95 @@ sys.path.insert(0, str(ROOT))
 from anaerobic import make_anaerobic  # noqa: E402
 
 
-def ensure_base_model() -> Path:
-    """Put the ``BASE_TAG`` release of yeast-GEM at ``models/yeast-GEM.yml``.
+def read_base() -> dict:
+    return tomllib.loads(BASE_FILE.read_text())
 
-    Downloaded from the release on GitHub, and checked against
-    ``BASE_SHA256`` whether it was just downloaded or was already there,
-    so the ecModel cannot be built from a different version of the model
-    than the one it describes.
+
+def base(commit: str | None) -> None:
+    """Write yeast-GEM with its annotation to ``models/yeast-GEM.yml``.
+
+    ``model/yeast-GEM.yml`` of yeast-GEM has no EC numbers or SMILES: they are
+    in the annotation tables beside it. The model is therefore read with the
+    ``yeastgem`` package of the same commit, which merges the tables. The
+    anaerobic condition of that commit is copied as well.
+
+    Without ``commit``, the commit in ``base.toml`` is used, and the result is
+    checked against the checksum there. With another commit, ``base.toml`` is
+    rewritten; checkpoints of the previous base have to be deleted first.
     """
     path = MODELS / "yeast-GEM.yml"
-    if not path.is_file():
-        logger.info("Downloading %s", BASE_URL)
-        with urllib.request.urlopen(BASE_URL, timeout=60) as response:
-            data = response.read()
+    recorded = read_base() if BASE_FILE.is_file() else {}
+    if commit is None or commit == recorded.get("commit"):
+        if path.is_file():
+            check_base_model()
+            logger.info("base: %s exists, skipping.", path.name)
+            return
+        commit = recorded["commit"]
+    else:
+        stale = [p for p in _checkpoints() if p.is_file()]
+        if stale:
+            raise SystemExit(
+                "These files belong to the previous base; delete them first:\n"
+                + "\n".join(str(p) for p in stale)
+            )
+
+    with tempfile.TemporaryDirectory() as tmp:
+        for args in (["init", "-q"], ["fetch", "-q", "--depth", "1", BASE_REPO, commit],
+                     ["checkout", "-q", "FETCH_HEAD"]):
+            subprocess.run(["git", "-C", tmp, *args], check=True)
+        full = subprocess.run(["git", "-C", tmp, "rev-parse", "HEAD"],
+                              check=True, capture_output=True, text=True).stdout.strip()
         MODELS.mkdir(exist_ok=True)
-        path.write_bytes(data)
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    if digest != BASE_SHA256:
-        raise SystemExit(
-            f"{path} is not yeast-GEM {BASE_TAG} (sha256 {digest}); "
-            "delete it to fetch the release again."
+        subprocess.run(
+            [sys.executable, "-c", _ANNOTATE, str(path)], check=True, cwd=tmp,
+            env={**os.environ, "YEAST_GEM_PATH": tmp,
+                 "PYTHONPATH": str(Path(tmp) / "code" / "python")},
         )
-    return path
+        (ROOT / CONDITION).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(Path(tmp) / CONDITION, ROOT / CONDITION)
+        version = next(
+            line.split(":", 1)[1].strip().strip("\"'")
+            for line in (Path(tmp) / "model" / "yeast-GEM.yml").read_text().splitlines()
+            if line.strip().startswith(("version:", "- version:"))
+        )
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    if full == recorded.get("commit"):
+        check_base_model()
+    else:
+        BASE_FILE.write_text(
+            "# The yeast-GEM commit that ecYeastGEM is built from, and the checksum of\n"
+            "# models/yeast-GEM.yml. Written by `python build.py base --commit <sha>`.\n"
+            f'version = "{version}"\ncommit = "{full}"\nsha256 = "{digest}"\n'
+        )
+    logger.info("base: yeast-GEM %s (%s)", version, full[:7])
+
+
+_ANNOTATE = """
+import sys
+from raven_toolbox.io import write_yaml_model
+from yeastgem.io import load_yeast_yaml
+write_yaml_model(load_yeast_yaml(), sys.argv[1])
+"""
+
+
+def _checkpoints() -> list[Path]:
+    """The files that the steps skip on, all untracked."""
+    return [
+        MODELS / "yeast-GEM.yml", MODELS / "ecYeastGEM_stage1.yml",
+        MODELS / "ecYeastGEM_stage2_smiles.yml", MODELS / "ecYeastGEM_stage2.yml",
+        OUTPUT / "kcat_leverage_screen.pkl", OUTPUT / "evotune_result.pkl",
+    ]
+
+
+def check_base_model() -> None:
+    """Stop when ``models/yeast-GEM.yml`` is not the model of ``base.toml``."""
+    path = MODELS / "yeast-GEM.yml"
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    if digest != read_base()["sha256"]:
+        raise SystemExit(
+            f"{path} (sha256 {digest}) is not the model of {BASE_FILE.name}: delete it "
+            "and run `python build.py base`, with the versions in requirements.txt."
+        )
 
 
 def get_adapter() -> ModelAdapter:
@@ -138,13 +188,13 @@ def _uniprot(adapter: ModelAdapter):
 
 
 def stage1(adapter: ModelAdapter) -> None:
-    """Expand yeast-GEM into an ecModel structure (STEP 8-14)."""
+    """Expand yeast-GEM into an ecModel structure."""
     out = MODELS / "ecYeastGEM_stage1.yml"
     if out.is_file():
         logger.info("stage1: %s exists, skipping.", out.name)
         return
 
-    ensure_base_model()
+    check_base_model()
     model = load_conventional_gem(adapter)
     logger.info(
         "yeast-GEM: %d reactions, %d metabolites, %d genes",
@@ -165,38 +215,28 @@ def stage1(adapter: ModelAdapter) -> None:
 
 
 def kcats(adapter: ModelAdapter) -> None:
-    """EC numbers, fuzzy BRENDA matching and metabolite SMILES (STEP 16-22).
+    """EC numbers, fuzzy BRENDA matching and metabolite SMILES.
 
-    Writes the BRENDA kcat list and a SMILES-annotated model, both of
-    which the OKP steps below build on.
+    Writes ``data/kcats/brenda.tsv`` and a SMILES-annotated model.
     """
-    brenda_out = OUTPUT / "kcat_list_brenda.pkl"
     model_out = MODELS / "ecYeastGEM_stage2_smiles.yml"
-    if brenda_out.is_file() and model_out.is_file():
-        logger.info("kcats: outputs exist, skipping.")
+    if model_out.is_file():
+        logger.info("kcats: %s exists, skipping.", model_out.name)
         return
 
     ec_model = load_ec_model("ecYeastGEM_stage1.yml", adapter=adapter)
-
-    uniprot_db = _uniprot(adapter)
-    kegg_db = load_kegg_tsv(DATA / "kegg.tsv")
-    fill_eccodes_from_database(ec_model, uniprot_db, kegg_db=kegg_db)
+    fill_eccodes_from_database(
+        ec_model, _uniprot(adapter), kegg_db=load_kegg_tsv(DATA / "kegg.tsv"),
+    )
 
     phyl_dist_path = adapter.get_phyl_dist_path()
     if not phyl_dist_path.is_file():
         download_phyl_dist(phyl_dist_path)
-    brenda = load_brenda_data(adapter.get_brenda_db_folder())
-    kcat_list_brenda = fuzzy_kcat_matching(
-        ec_model, brenda, load_phyl_dist(phyl_dist_path),
+    matches = kcats_from_brenda(
+        ec_model, brenda=load_brenda_data(adapter.get_brenda_db_folder()),
+        phyl_dist=load_phyl_dist(phyl_dist_path), adapter=adapter,
     )
-    logger.info("Fuzzy BRENDA matches: %d rows", len(kcat_list_brenda))
-    # Pickle is the checkpoint the next step reads: the substrate and gene
-    # columns hold lists, which do not survive a TSV round trip. The TSV
-    # beside it is for reading, not for reloading.
-    kcat_list_brenda.to_pickle(brenda_out)
-    kcat_list_brenda.to_csv(
-        OUTPUT / "kcat_list_brenda.tsv", sep="\t", index=False,
-    )
+    logger.info("Fuzzy BRENDA matches: %d rows", len(matches))
 
     find_met_smiles(ec_model, cache_path=DATA / "smilesDB.tsv")
     save_ec_model(ec_model, model_out.name, adapter=adapter)
@@ -205,59 +245,61 @@ def kcats(adapter: ModelAdapter) -> None:
 # ------------------------------------------------------------------ OKP
 
 
-def okp_submit(adapter: ModelAdapter) -> None:
-    """Submit the EITLEM kcat-prediction job (STEP 23-24).
+def predictions_status(ec_model, adapter: ModelAdapter) -> str:
+    """``current``, or why the stored predictions are not those of the model.
 
-    Skipped when a job is already recorded or the predictions are already
-    stored in ``data/OKP_output.csv``, which is all ``okp-fetch`` needs.
+    The header of ``data/kcats/okp_<method>.tsv`` records the enzymes, the
+    sequences and the SMILES that the kcats were predicted for.
     """
-    job_file = DATA / "OKP_job.txt"
-    stored = DATA / "OKP_output.csv"
-    for done in (job_file, stored):
-        if done.is_file():
-            logger.info("okp-submit: %s exists, skipping.", done.name)
-            return
+    report = update_kcat_sources(ec_model, dry_run=True, adapter=adapter).set_index("source")
+    status, note = report.loc[okp_file(default_okp_method(adapter)), ["status", "note"]]
+    return f"{status} ({note})" if status != "current" and note else status
+
+
+def okp(adapter: ModelAdapter, allow_missing: bool) -> None:
+    """Predict the kcats of the model, unless the stored ones are current.
+
+    A job for the whole model is submitted, and its result replaces
+    ``data/kcats/okp_<method>.tsv``. A run that stops while the job is in the
+    queue continues with the same job. With ``allow_missing``, nothing is
+    submitted.
+    """
+    method = default_okp_method(adapter)
     ec_model = load_ec_model("ecYeastGEM_stage2_smiles.yml", adapter=adapter)
-    job_id = submit_open_kinetics_predictor(ec_model, adapter=adapter)
-    logger.info("Submitted OKP job %s", job_id)
+    status = predictions_status(ec_model, adapter)
+    if status == "current":
+        logger.info("okp: the %s predictions are those of the model.", method)
+        return
+    logger.warning("okp: the %s predictions are %s.", method, status)
+    if allow_missing:
+        return
+
+    waiting = (DATA / f"OKP_job_{okp_file(method)[len('okp_'):]}.txt").is_file()
+    _, done = kcats_from_okp(ec_model, adapter=adapter, wait=True, resubmit=not waiting)
+    if not done:
+        raise SystemExit("The OKP job has not finished; run `python build.py okp` again later.")
+    if (status := predictions_status(ec_model, adapter)) != "current":
+        raise SystemExit(f"The OKP job was submitted for another model, and its predictions are {status}; "
+                         "run `python build.py okp` again to submit a new job.")
 
 
-def okp_fetch(adapter: ModelAdapter) -> None:
-    """Collect the OKP result, merge every kcat source, finish Stage 2.
+def stage2(adapter: ModelAdapter, allow_missing: bool) -> None:
+    """Assign the kcats, write them into the stoichiometry, set the protein pool.
 
-    Covers STEP 25-32: merge the prediction with the BRENDA matches,
-    apply the curated kcats, propagate across isozymes, assign the
-    standard kcat, and write the constraints into the stoichiometry.
+    ``[kcat_assignment]`` in ``model_adapter.toml`` sets the order of the
+    sources. The decision per reaction is written to ``output/``.
     """
     out = MODELS / "ecYeastGEM_stage2.yml"
     if out.is_file():
-        logger.info("okp-fetch: %s exists, skipping.", out.name)
+        logger.info("stage2: %s exists, skipping.", out.name)
         return
 
     ec_model = load_ec_model("ecYeastGEM_stage2_smiles.yml", adapter=adapter)
-    done, kcat_list_okp = fetch_open_kinetics_predictor(
-        ec_model,
-        use_stored=(DATA / "OKP_output.csv").is_file(),
-        adapter=adapter,
-        wait=True,
-        timeout=6 * 3600,
-    )
-    if not done or kcat_list_okp is None:
-        raise SystemExit("OKP job has not finished; rerun okp-fetch later.")
-    logger.info("OKP (EITLEM) predictions: %d rows", len(kcat_list_okp))
-    kcat_list_okp.to_csv(OUTPUT / "kcat_list_okp.tsv", sep="\t", index=False)
-
-    kcat_list_brenda = pd.read_pickle(OUTPUT / "kcat_list_brenda.pkl")
-    merged = merge_kcats(
-        kcat_list_brenda, kcat_list_okp, source_priority=SOURCE_PRIORITY,
-    )
-    merged.to_csv(OUTPUT / "kcat_list_merged.tsv", sep="\t", index=False)
-
-    apply_kcat_list(ec_model, merged)
-    apply_custom_kcats(ec_model, path=DATA / "customKcats.tsv")
-    fill_kcats_from_isozymes(ec_model)
-    assign_standard_kcat(ec_model, _uniprot(adapter))
-    apply_kcat_constraints(ec_model)
+    status = predictions_status(ec_model, adapter)
+    if status != "current" and not allow_missing:
+        raise SystemExit(f"The OKP predictions are {status}; run `python build.py okp`.")
+    decisions, _ = assign_kcats(ec_model, uniprot_db=_uniprot(adapter), adapter=adapter)
+    logger.info("kcats per stage:\n%s", decisions["stage"].value_counts().to_string())
 
     params = adapter.params
     set_prot_pool_size(
@@ -358,7 +400,8 @@ def _report(result, ec_model, table, seed: int) -> None:
         f"seed: {seed}",
         f"generations: {result.n_generations}",
         f"converged: {result.converged}",
-        f"rmse: {result.rmse_trace[0]:.4f} -> {min(result.rmse_trace):.4f}",
+        f"rmse after generation 1: {result.rmse_trace[0]:.4f}",
+        f"rmse: {min(result.rmse_trace):.4f}",
         f"kcats searched: {len(result.rxns)}",
         f"kcats changed: {n_changed}",
         f"corrections listed: {len(rows)}",
@@ -375,10 +418,11 @@ def _report(result, ec_model, table, seed: int) -> None:
 # ------------------------------------------------------------------ main
 
 STEPS = {
+    "base": lambda a, args: base(args.commit),
     "stage1": lambda a, args: stage1(a),
     "kcats": lambda a, args: kcats(a),
-    "okp-submit": lambda a, args: okp_submit(a),
-    "okp-fetch": lambda a, args: okp_fetch(a),
+    "okp": lambda a, args: okp(a, args.allow_missing),
+    "stage2": lambda a, args: stage2(a, args.allow_missing),
     "screen": lambda a, args: screen(a, args.n_proc),
     "tune": lambda a, args: tune(
         a, args.n_proc, args.seed, args.target_impact_share,
@@ -390,10 +434,21 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("step", choices=[*STEPS, "all"])
     parser.add_argument("--n-proc", type=int, default=8)
+    parser.add_argument(
+        "--solver", default="highs",
+        help="LP solver of every step (default: highs, which requirements.txt pins)",
+    )
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument(
         "--target-impact-share", type=float, default=0.95,
         help="fraction of the achievable improvement the tuned kcats carry",
+    )
+    parser.add_argument(
+        "--commit", help="yeast-GEM commit for the step `base` (default: that of base.toml)",
+    )
+    parser.add_argument(
+        "--allow-missing", action="store_true",
+        help="build with OKP predictions that are missing or not those of the model; for tests only",
     )
     args = parser.parse_args(argv)
 
@@ -407,6 +462,7 @@ def main(argv=None) -> int:
     if "fork" in multiprocessing.get_all_start_methods():
         multiprocessing.set_start_method("fork", force=True)
     OUTPUT.mkdir(exist_ok=True)
+    CobraConfiguration().solver = args.solver
 
     adapter = get_adapter()
     for name in (STEPS if args.step == "all" else [args.step]):
