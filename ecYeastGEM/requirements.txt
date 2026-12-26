@@ -1,6 +1,6 @@
 # Every package of the environment that ecYeastGEM is built with. geckopy is
 # pinned to a commit of its develop branch until geckopy 4.0.0 is released.
-geckopy @ git+https://github.com/CompMetEng/geckopy@4d61016dea979e043d4477700b4a55297b6c0027
+geckopy @ git+https://github.com/CompMetEng/geckopy@cd71e2140229714eee73f334a911c2d7c21edde9
 annotated-types==0.8.0
 anyio==4.16.0
 appdirs==1.4.4

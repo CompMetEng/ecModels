@@ -14,12 +14,7 @@ models/ecYeastGEM_stage2.yml
 # Run state and logs; the TSVs beside them are the reports.
 output/*.pkl
 output/*.log
-# The predictor input and the job id the client writes beside the job of the
-# method; both are rebuilt on each submission.
+# The job of the predictor and its input, removed once the kcats are in data/kcats.
 data/OKP.csv
-data/OKP_job.txt
-# A job for new enzyme-substrate pairs, removed once its result is stored.
-data/OKP_job_*__new.txt
-data/OKP_output_*__new.csv
-data/OKP_query_new.csv
+data/OKP_job_*.txt
 __pycache__/

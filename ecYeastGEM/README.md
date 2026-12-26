@@ -111,8 +111,8 @@ everything and overwrites them:
 | `base` | fetches the yeast-GEM commit of `base.toml`, merges its annotation tables into the model, copies its anaerobic condition | `models/yeast-GEM.yml`, `data/conditions/anaerobic.yml` | under a minute |
 | `stage1` | expands yeast-GEM into an ecModel, applies Complex Portal stoichiometry | `models/ecYeastGEM_stage1.yml` | about a minute |
 | `kcats` | fills EC codes, matches BRENDA, resolves metabolite SMILES | `data/kcats/brenda.tsv`, `models/ecYeastGEM_stage2_smiles.yml` | about a minute |
-| `okp` | predicts a kcat for the enzyme-substrate pairs that have none | `data/OKP_output_kinform_h.csv` | depends on the predictor's queue |
-| `stage2` | assigns one kcat per reaction, finishes the untuned model | `models/ecYeastGEM_stage2.yml`, `data/kcats/okp_kinform_h.tsv`, `output/*_kcatDecisions.tsv` | about two minutes |
+| `okp` | predicts a kcat for every enzyme-substrate pair, when the stored predictions are not those of the model | `data/kcats/okp_kinform_h.tsv` | depends on the predictor's queue |
+| `stage2` | assigns one kcat per reaction, finishes the untuned model | `models/ecYeastGEM_stage2.yml`, `output/*_kcatDecisions.tsv` | about two minutes |
 | `screen` | ranks kcats by how much the measured data can speak to them | `output/kcat_leverage_screen.*` | about two hours |
 | `tune` | fits the highest-leverage kcats with CMA-ES | `models/ecYeastGEM.yml`, `output/corrections.tsv` and the other reports | about 1.5 hours |
 
@@ -127,14 +127,15 @@ single-threaded so the workers do not oversubscribe the machine.
 To build from another yeast-GEM commit, such as that of a release branch,
 run `python build.py base --commit <sha>`. This rewrites `base.toml`.
 
-`okp` submits the whole model when `data/OKP_output_kinform_h.csv` does not
-exist, and otherwise only the pairs without a prediction in that file, adding
-the result to it. It needs an
-OpenKineticsPredictor API key (free, generated at
+`okp` submits the whole model when `data/kcats/okp_kinform_h.tsv` does not
+exist, or when the enzymes, sequences or SMILES of the model differ from
+those that the header of the file records. The result replaces the file. A new
+job needs an OpenKineticsPredictor API key (free, generated at
 <https://predictor.openkinetics.org/api-docs>) in `OKP_API_KEY` or
-`data/okpApiKey.txt`; both stay out of git. When every pair has a
-prediction, no key is needed. `stage2` stops when a pair has no prediction;
-`--allow-missing` skips this check, for tests of the build.
+`data/okpApiKey.txt`; both stay out of git. For the model of `base.toml`, the
+stored predictions are used and no key is needed. `stage2` stops when the
+predictions are not those of the model; `--allow-missing` skips this check, for
+tests of the build.
 
 `python metrics.py` writes the size of the tuned model, its kcats per
 source, its error on the tuning data, the maximum growth rates and a
@@ -153,7 +154,7 @@ is likewise untracked.
 | Complex Portal | complexes of taxon 559292, for subunit stoichiometry | `data/ComplexPortal.json` |
 | BRENDA | release 2026.1 (generated 2026-05-28): about 39 000 kcat, 28 000 molecular-weight and 18 000 specific-activity entries, bundled with geckopy | `geckopy/data/brenda/` |
 | KEGG phylogenetic distances | to pick the closest organism when BRENDA has no exact match | `data/PhylDist.mat` |
-| OpenKineticsPredictor | KinForm-H kcat predictions | `data/OKP_output_kinform_h.csv` |
+| OpenKineticsPredictor | KinForm-H kcat predictions | `data/kcats/okp_kinform_h.tsv` |
 | Curated kcats | 92 entries with a stated source, covering 219 model kcats | `data/kcats/custom.tsv` |
 | Metabolite lists | currency and ignored metabolites excluded from predictor input; pseudo-reactions excluded from the standard kcat | `data/DLKcat*.tsv`, `data/pseudoRxns.tsv` |
 | Tuning data | see [Tuning data](#tuning-data) | `data/fluxData.tsv`, `data/maxGrowth.tsv`, `data/zeroFlux.tsv` |
